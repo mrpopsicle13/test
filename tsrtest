@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.184",
+"11.9.185",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -13345,8 +13345,11 @@ pendingLeave=false
 release()
 end
 local function complete()
-settingsUI.setBouncy(false)
-say("License unlocked",C.green)
+entered=false
+pendingLeave=false
+release()
+nextAction=os.clock()+5
+say("License unlocked - idle",C.green)
 end
 say("OFF")
 task.spawn(function()
@@ -13550,7 +13553,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.184",
+Version="11.9.185",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -14097,7 +14100,7 @@ if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 local eventEgg=packed[9]=="Thanksgiving Egg"or packed[9]=="Thanksgiving"
 return{
-Version="11.9.184",
+Version="11.9.185",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -15286,7 +15289,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.184] Ready"
+"[AGONY HUB DEV V11.9.185] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -15308,5 +15311,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.184 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.185 STARTUP ERROR]",err)
 end
