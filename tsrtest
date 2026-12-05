@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.183",
+"11.9.184",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -13117,11 +13117,32 @@ local nextAction,nextScan,lastWarn=0,0,-math.huge
 local checkpointParts,finishParts={},{}
 local course,attempts,lastCheckpoint=nil,0,nil
 local pendingLeave,entering=false,false
+local approachedPart,approachedRoot,approachedIndex
+local streamCursor,streamAt,streamBusy=0,0,false
+local checkpointPositions={}
+local walkBinding="AgonyBouncyWalk_"..tostring(player.UserId)
+local walkBound=false
+local approachGeneration=0
+local walkingHum
+local function stopWalk()
+if walkBound then
+walkBound=false
+pcall(Run.UnbindFromRenderStep,Run,walkBinding)
+end
+if walkingHum and walkingHum.Parent then pcall(walkingHum.Move,walkingHum,Vector3.zero,false)end
+walkingHum=nil
+end
+local function resetApproach()
+approachGeneration+=1
+stopWalk()
+approachedPart,approachedRoot,approachedIndex=nil,nil,nil
+end
 local function say(message,color)
 if info.Text~=message then info.Text=message end
 info.TextColor3=color or C.muted
 end
 local function release()
+resetApproach()
 if ownsMovement then ownsMovement=false;busyMovement=false end
 end
 local function active()
@@ -13157,6 +13178,7 @@ end
 local function refreshCourse(now)
 local model=workspace:FindFirstChild(cfg.ModelName or "BouncyObby")
 if model==course and now<nextScan then return end
+if model~=course then table.clear(checkpointPositions);streamCursor=0 end
 course=model
 nextScan=now+1.5
 table.clear(checkpointParts)
@@ -13168,7 +13190,10 @@ local index=part:GetAttribute("CheckpointIndex")
 if type(index)=="number"then
 checkpointParts[index]=checkpointParts[index]or{}
 table.insert(checkpointParts[index],part)
-elseif part:GetAttribute("Finish")==true then
+checkpointPositions[index]=part.Position
+end
+local name=part.Name:lower():gsub("[%s_%-]","")
+if part:GetAttribute("Finish")==true or name=="finish"or name=="finishline"or name=="finishplatform"then
 table.insert(finishParts,part)
 end
 end
@@ -13184,21 +13209,115 @@ end
 end
 return best
 end
+local function streamAhead(root,count,now)
+if streamBusy or now<streamAt then return end
+streamAt=now+3.5
+local center=checkpointPositions[count]or root.Position
+local previous=checkpointPositions[count-1]
+local forward=previous and(center-previous)or root.CFrame.LookVector
+forward=Vector3.new(forward.X,0,forward.Z)
+if forward.Magnitude<0.1 then forward=Vector3.new(0,0,-1)else forward=forward.Unit end
+local right=Vector3.new(-forward.Z,0,forward.X)
+local directions={forward,right,-right,-forward,(forward+right).Unit,(forward-right).Unit,(-forward+right).Unit,(-forward-right).Unit}
+local phase=streamCursor%17
+streamCursor+=1
+local point=center
+if phase>0 then
+local range=phase%2==1 and 96 or 192
+point=center+directions[math.floor((phase-1)/2)+1]*range
+end
+streamBusy=true
+task.spawn(function()
+pcall(function()player:RequestStreamAroundAsync(point,2)end)
+nextScan=0
+streamBusy=false
+end)
+end
 local function moveTo(part,root)
 local character=player.Character
-if not character or root~=currentRoot()or not part.Parent or not active()or not enabled then return false end
+local hum=currentHum()
+if not character or not hum or root~=currentRoot()or not part.Parent or not active()or not enabled then return false end
 local mount=character:FindFirstChild("BouncyBallMount")
 local ball=mount and mount:IsA("Model")and mount.PrimaryPart
 if not ball then return false end
 local radius=tonumber(mount:GetAttribute("Radius"))or math.max(1,ball.Size.Y/2)
-local point=part.CFrame:PointToWorldSpace(Vector3.new(0,part.Size.Y/2+radius+0.22,0))
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances={character}
+params.RespectCanCollide=true
+params.IgnoreWater=true
+local function surface(position)
+local high=part.Position.Y+math.min(80,part.Size.Y/2+18)
+local low=part.Position.Y-math.min(120,part.Size.Y/2+18)
+local origin=Vector3.new(position.X,high,position.Z)
+local hit=workspace:Raycast(origin,Vector3.new(0,low-high,0),params)
+if not hit or hit.Normal.Y<0.65 or hit.Material==Enum.Material.Water then return nil end
+if hit.Instance:GetAttribute("Hazard")==true or type(hit.Instance:GetAttribute("Knockback"))=="number"then return nil end
+return hit.Position
+end
+local center=surface(part.Position)
+if not center then return false end
+local forward=Vector3.new(part.CFrame.LookVector.X,0,part.CFrame.LookVector.Z)
+if forward.Magnitude<0.1 then forward=Vector3.new(0,0,-1)else forward=forward.Unit end
+local right=Vector3.new(-forward.Z,0,forward.X)
+local approach
+for _,direction in ipairs({right,-right,forward,-forward})do
+for _,distance in ipairs({4,3,2,1.25})do
+local candidate=surface(center+direction*distance)
+local middle=surface(center+direction*distance/2)
+local edge=surface(center+direction*(distance+math.min(radius,1.5)))
+if candidate and middle and edge and math.abs(candidate.Y-center.Y)<1.5 and math.abs(middle.Y-center.Y)<1.5 and math.abs(edge.Y-center.Y)<1.5 then
+approach=candidate
+break
+end
+end
+if approach then break end
+end
+if not approach then return false end
+if not enabled or not alive or not active()or root~=currentRoot()then return false end
+local point=approach+Vector3.new(0,radius+0.25,0)
 local delta=point-ball.Position
 ball.AssemblyLinearVelocity=Vector3.zero
 ball.AssemblyAngularVelocity=Vector3.zero
 character:PivotTo(character:GetPivot()+delta)
 ball.AssemblyLinearVelocity=Vector3.zero
 ball.AssemblyAngularVelocity=Vector3.zero
-return true
+local generation=approachGeneration
+local function valid()
+return generation==approachGeneration and alive and enabled and active()and currentRoot()==root and currentHum()==hum and hum.Health>0 and part.Parent~=nil and ball.Parent~=nil
+end
+local goal=center+Vector3.new(0,radius+0.25,0)
+local deadline=os.clock()+2.8
+local reached=false
+stopWalk()
+walkingHum=hum
+local function steer()
+if not valid()or os.clock()>=deadline then hum:Move(Vector3.zero,false);return end
+local offset=goal-ball.Position
+local flat=Vector3.new(offset.X,0,offset.Z)
+if flat.Magnitude<=0.85 then reached=true;hum:Move(Vector3.zero,false);return end
+if reached then hum:Move(Vector3.zero,false);return end
+hum:Move(flat.Unit*math.clamp(flat.Magnitude/14,0.10,0.26),false)
+end
+local bound=pcall(function()
+Run:BindToRenderStep(walkBinding,Enum.RenderPriority.Character.Value+1,function()
+pcall(steer)
+end)
+end)
+walkBound=bound
+local ok=pcall(function()
+while valid()and os.clock()<deadline and not reached do
+steer()
+task.wait(0.05)
+end
+end)
+if generation==approachGeneration then stopWalk()end
+if not ok or not valid()then return false end
+if reached then
+local velocity=ball.AssemblyLinearVelocity
+ball.AssemblyLinearVelocity=Vector3.new(0,velocity.Y,0)
+end
+return reached
 end
 local function leave()
 if active()and service then
@@ -13212,7 +13331,9 @@ return true
 end
 settingsUI.setBouncy=toggle(row,function(value)
 enabled=value
+resetApproach()
 attempts,lastCheckpoint=0,nil
+streamCursor,streamAt=0,0
 nextAction=0
 if value then pendingLeave=false;say("Checking license...")
 else pendingLeave=entering or(entered and active());say("OFF");if not pendingLeave then release()end end
@@ -13297,28 +13418,46 @@ refreshCourse(now)
 local root,hum=currentRoot(),currentHum()
 if not root or not hum or hum.Health<=0 then say("Waiting for character");nextAction=now+1;return end
 local index=progress.Checkpoint+1
-if lastCheckpoint~=progress.Checkpoint then lastCheckpoint=progress.Checkpoint;attempts=0 end
+if lastCheckpoint~=progress.Checkpoint then
+lastCheckpoint=progress.Checkpoint
+attempts=0
+resetApproach()
+end
 local finishing=index>count
 if finishing then
 local started=player:GetAttribute("BouncyObbyRunStart")
 local elapsed=type(started)=="number"and(workspace:GetServerTimeNow()-started)or progress.Elapsed
 local remaining=(cfg.MinFinishSeconds or 45)-elapsed
-if remaining>0 then say("Finish ready: "..math.ceil(remaining).."s");nextAction=now+math.min(1,remaining);return end
+if remaining>0 then
+if not nearest(finishParts,root.Position)then streamAhead(root,count,now)end
+say("Finish ready: "..math.ceil(remaining).."s")
+nextAction=now+math.min(1,remaining)
+return
+end
 end
 local part=nearest(finishing and finishParts or checkpointParts[index],root.Position)
 if not part then
-say(finishing and"Waiting for finish"or("Loading checkpoint "..index))
+resetApproach()
+if finishing then streamAhead(root,count,now)end
+say(finishing and"Searching finish..."or("Loading checkpoint "..index))
 nextAction=now+1
 return
 end
-say(finishing and"Finishing course"or("Checkpoint "..index.."/"..count))
-local close=(part.CFrame:PointToObjectSpace(root.Position))
+local close=part.CFrame:PointToObjectSpace(root.Position)
 local near=math.abs(close.X)<=part.Size.X/2+5 and math.abs(close.Z)<=part.Size.Z/2+5 and math.abs(close.Y)<=part.Size.Y/2+10
-if not near then
-if not moveTo(part,root)then say("Waiting for Bouncy Ball mount")end
-nextAction=now+1.25
+if approachedPart~=part or approachedRoot~=root or approachedIndex~=index or not near then
+say(finishing and"Walking to finish"or("Walking to CP "..index.."/"..count))
+if moveTo(part,root)then
+approachedPart,approachedRoot,approachedIndex=part,root,index
+say(finishing and"Confirming finish"or("Confirming CP "..index),C.green)
+else
+resetApproach()
+if enabled then say("Retrying safe approach",C.red)end
+end
+nextAction=os.clock()+1.4
 return
 end
+say(finishing and"Confirming finish"or("Confirming CP "..index.."/"..count))
 local result
 if finishing then result=call("Finish")else result=call("Reach",{Index=index})end
 if not alive or not enabled then return end
@@ -13332,12 +13471,13 @@ say("Waiting for course timer")
 else
 say(tostring(result.Reason or "Retrying checkpoint"),C.red)
 if attempts%3==0 then
-moveTo(part,root)
-nextAction=os.clock()+3
+resetApproach()
+nextAction=os.clock()+2
 end
 end
 end)
 if not ok then
+resetApproach()
 if not active()then release()end
 nextAction=os.clock()+2
 if os.clock()-lastWarn>15 then lastWarn=os.clock();warn("[AGONY BOUNCY]",err)end
@@ -13410,7 +13550,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.183",
+Version="11.9.184",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -13957,7 +14097,7 @@ if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 local eventEgg=packed[9]=="Thanksgiving Egg"or packed[9]=="Thanksgiving"
 return{
-Version="11.9.183",
+Version="11.9.184",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -15146,7 +15286,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.183] Ready"
+"[AGONY HUB DEV V11.9.184] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -15168,5 +15308,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.183 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.184 STARTUP ERROR]",err)
 end
