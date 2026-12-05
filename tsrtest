@@ -44,35 +44,23 @@ already[f]=true
 pcall(f)
 end
 end
-for _,name in ipairs({
-"AgonyHubV85",
-"AgonyHubV110",
-"AgonyHubV111",
-"AgonyHubV112",
-"AgonyHubV113",
-"AgonyHubV114",
-"AgonyHubV115",
-"AgonyHubV116",
-"AgonyHubV117",
-"AgonyHubV118",
-"AgonyHubV119",
-"AgonyFloatingGUI"
-})do
-local old=pg:FindFirstChild(name)
-if old then
-old:Destroy()
-end
-end
 do
+local oldNames={
+AgonyHubV7=true,AgonyHubV85=true,AgonyHubV110=true,
+AgonyHubV111=true,AgonyHubV112=true,AgonyHubV113=true,
+AgonyHubV114=true,AgonyHubV115=true,AgonyHubV116=true,
+AgonyHubV117=true,AgonyHubV118=true,AgonyHubV119=true,
+AgonyFloatingGUI=true
+}
 local function clearOldAgonyGui(parent)
 if typeof(parent)~="Instance"then return end
-for _,name in ipairs({"AgonyHubV118","AgonyFloatingGUI"})do
-local old=parent:FindFirstChild(name)
-if old and old:IsA("ScreenGui")then
+for _,old in ipairs(parent:GetChildren())do
+if oldNames[old.Name]and old:IsA("ScreenGui")then
 old:Destroy()
 end
 end
 end
+pcall(clearOldAgonyGui,pg)
 pcall(function()
 if type(gethui)=="function"then
 clearOldAgonyGui(gethui())
@@ -487,7 +475,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.188",
+"11.9.189",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -11517,7 +11505,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.188",
+Version="11.9.189",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12048,7 +12036,7 @@ if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 local eventEgg=packed[9]=="Thanksgiving Egg"or packed[9]=="Thanksgiving"
 return{
-Version="11.9.188",
+Version="11.9.189",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13225,7 +13213,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.188] Ready"
+"[AGONY HUB DEV V11.9.189] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13247,5 +13235,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.188 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.189 STARTUP ERROR]",err)
 end
